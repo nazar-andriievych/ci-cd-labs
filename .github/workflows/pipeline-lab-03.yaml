@@ -1,0 +1,36 @@
+# Lab 3 pipeline: works out the image name, calls the reusable build-and-test
+# workflow, and reports the digest it hands back.
+name: pipeline-lab-03
+
+on:
+  push:
+    paths: ["lab-03/**", ".github/workflows/_build-and-test.yml", ".github/workflows/pipeline-lab-03.yaml", ".github/actions/**"]
+
+# the called workflow cannot get more than this; without packages: write the push answers 403
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.pick.outputs.image }}
+    steps:
+      # GHCR rejects uppercase, and ${VAR,,} is bash, so it cannot go in `with:`
+      - id: pick
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: meta
+    uses: ./.github/workflows/_build-and-test.yml
+    with:
+      image: ${{ needs.meta.outputs.image }}
+      tag: ${{ github.sha }}                       # one build, one tag, never latest
+      publish: ${{ github.event_name == 'push' }}
+
+  report:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "published ${{ needs.verify.outputs.ref }}" >> "$GITHUB_STEP_SUMMARY"

@@ -4,7 +4,7 @@ name: pipeline-lab-03
 
 on:
   push:
-    paths: ["lab-03/**", ".github/workflows/_build-and-test.yml", ".github/workflows/pipeline-lab-03.yaml", ".github/actions/**"]
+    paths: ["lab-03/**", ".github/workflows/_build-and-test.yml", ".github/workflows/pipeline-lab-03.yaml", ".github/workflows/_qa.yml", ".github/actions/**"]
 
 # the called workflow cannot get more than this; without packages: write the push answers 403
 permissions:
@@ -28,6 +28,13 @@ jobs:
       image: ${{ needs.meta.outputs.image }}
       tag: ${{ github.sha }}                       # one build, one tag, never latest
       publish: ${{ github.event_name == 'push' }}
+
+  # the same file lab 5 calls against three environments; it is told what to test
+  qa:
+    needs: verify
+    uses: ./.github/workflows/_qa.yml
+    with:
+      image: ${{ needs.verify.outputs.ref }}
 
   report:
     needs: verify

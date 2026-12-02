@@ -1,0 +1,51 @@
+# Reusable QA stage: drives the published image from outside, over HTTP.
+# It is handed the image by digest, so it tests exactly the bytes that were published.
+name: _ qa
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: the image to test, as image@sha256:digest
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    env:
+      # compose.qa.yaml refuses to parse without it, even for `down`
+      QA_IMAGE: ${{ inputs.image }}
+      COMPOSE_FILE: lab-03/qa/compose.qa.yaml
+    steps:
+      - uses: actions/checkout@v4     # the compose file and the suite live in the repo
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: install the suite's dependencies
+        run: pip install pytest requests
+
+      - name: pull the image by digest
+        run: docker pull "$QA_IMAGE"
+
+      - name: start the stack
+        run: docker compose up -d --wait
+
+      - name: run the QA suite
+        env:
+          QA_BASE_URL: http://localhost:8080
+        run: python -m pytest lab-03/qa -q
+
+      - name: app logs, when something went red
+        if: failure()
+        run: docker compose logs app
+
+      - name: tear the stack down
+        if: always()                  # also after a red suite, so nothing is left running
+        run: docker compose down -v

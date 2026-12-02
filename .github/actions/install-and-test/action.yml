@@ -25,6 +25,13 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/pip
+        key: pip-${{runner.os}}-py${{ inputs.python-version }}-${{ hashFiles(format('{0}/requirements*.txt', inputs.working-directory)) }}
+        restore-keys: |
+          pip-${{runner.os}}-py${{ inputs.python-version }}-
+
     - name: install
       shell: bash
       working-directory: ${{ inputs.working-directory }}

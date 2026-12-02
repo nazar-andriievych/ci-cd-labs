@@ -39,6 +39,16 @@ jobs:
       fail-fast: false        # one red version must not cancel the other
     steps:
       - uses: actions/checkout@v4     # the local action below is a file in the repo
+
+      # pip's downloads, one entry per Python version; a changed requirement
+      # misses the exact key and falls back to the newest entry for that version
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py${{ matrix.python }}-${{ hashFiles('lab-03/requirements*.txt') }}
+          restore-keys: |
+            pip-${{ runner.os }}-py${{ matrix.python }}-
+
       - uses: ./.github/actions/install-and-test
         with:
           python-version: ${{ matrix.python }}

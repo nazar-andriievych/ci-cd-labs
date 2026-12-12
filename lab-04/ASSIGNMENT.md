@@ -1,6 +1,6 @@
 # Lab 4 — declare the place, do not click it
 
-**Three sections, plus bonuses. Due Wednesday 9 December, 23:59 Kyiv.** After that, 80% maximum.
+**Two sections, plus bonuses. Due Friday 12 December, 23:59 Kyiv.** After that, 80% maximum.
 
 This lab runs on a **real server**, at a real URL, with your state in a real backend. It costs you
 nothing: you are given an account on the course server, and the state backend has a free tier. No
@@ -40,17 +40,22 @@ and is refused.
 
 ### Your whole workflow file
 
-You do not write the deployment plumbing. Copy this into `.github/workflows/lab-04.yml`:
+You do not write the deployment plumbing. **`.github/workflows/lab-04.yml` is already in your
+repository** — this is what it says, and you do not need to change a line of it:
 
 ```yaml
 name: lab 4
 on:
-  push:         { branches: [main], paths: ["lab-04/terraform/**"] }
-  pull_request: { paths: ["lab-04/terraform/**"] }
+  push:
+    branches: [main]
+    paths: ["lab-04/**", ".github/workflows/lab-04.yml"]
+  pull_request:
+    paths: ["lab-04/**", ".github/workflows/lab-04.yml"]
+  workflow_dispatch:        # your space is wiped after 48 idle hours — this rebuilds it
 
 permissions:
   contents: read
-  id-token: write          # without this there is no token and no certificate
+  id-token: write           # without this there is no token and no certificate
 
 jobs:
   deploy:
@@ -59,7 +64,23 @@ jobs:
       hcp_org: ${{ vars.TF_CLOUD_ORGANIZATION }}
     secrets:
       TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+
+  config:
+    name: "section · config"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: kse-ci-cd-basics-course/catshop-grader/lab-04@v1
+        with:
+          section: config
+          path: lab-04
 ```
+
+**Two checks, and that is the whole rubric.** `section · config` reads your files and needs no
+server at all, so it answers in seconds even when the box is busy. `deploy` is the required pair —
+your stack applies, and a second plan is empty. The drift step inside it is a bonus: it reports and
+can never cost you a mark.
 
 Note the `paths:` filter. It covers the Terraform folder and nothing else: editing a README is not a
 reason to touch infrastructure. Note also that it plans on a pull request and applies on `main` —
@@ -71,6 +92,18 @@ one command in exactly one account. If you find yourself wanting an SSH key, you
 turn.
 
 ---
+
+> ### The questions are part of the lab
+>
+> Every **Answer in your pull request** line below is a question, and an unanswered question is an
+> unfinished section. The checks can tell you whether your pipeline works; they cannot tell you
+> whether you know why. That half is read, and it is read from your pull-request description.
+>
+> Answers go in the template's headings — the measurements under **The measurements**, the
+> trade-offs under **Alternatives, and the price of what I chose**, the rest under **What I did**.
+> One or two lines each. The numbers and the real error text are the evidence; nobody wants an essay.
+>
+> A pull request with an empty heading is sent back automatically, before anyone reads it.
 
 ## Section 1 · The place, declared
 
@@ -101,16 +134,17 @@ yours to name)
   resource with `count`**, never two blocks that happen to look alike. No `build` block in this lab
 - the proxy is the **only** container with a `ports` block, and it binds to **`var.bind_ip`** on
   `var.port`. Both are given to you
-- `nginx.conf.tftpl` is **rendered with `templatefile(...)`** and its upstream list is
-  **generated** — a `%{ for ... }` loop over the copies' names. If you type `web-0` and `web-1` into
-  the template by hand, raising `count` to three silently does nothing
+- `nginx.conf.tftpl` is **rendered with `templatefile(...)`** — the proxy's configuration comes
+  out of Terraform, not out of a file you hand-edited. Typing `web-0` and `web-1` into the template
+  passes this section; generating them with a `%{ for ... }` loop is the *Raise it to three* bonus,
+  and that bonus is where you find out what the difference costs
 - `GET /health` through your URL returns `200`, and `GET /whoami` returns the answering copy's
   hostname. nginx does both on its own — `return 200 "ok\n";` and `return 200 "$hostname\n";` — so
   no application code is needed. Several requests to `/whoami` must return **more than one** name
 - `terraform init && terraform apply` is the whole command. No shell script, no `local-exec`, no
   `compose` file hiding underneath
 
-**In the pull request:** what `terraform apply` created in what order, and what in your file decided
+**Answer in your pull request:** what `terraform apply` created in what order, and what in your file decided
 that order · the rendered upstream block, and what it looks like after you change `count` · why the
 database has no `ports` block and still works.
 
@@ -129,10 +163,19 @@ database has no `ports` block and still works.
   nothing to commit — if there is, something is configured wrongly
 - `terraform destroy` leaves nothing behind: no container, no network, no volume
 
-**In the pull request:** where your state lives now, and what would have happened on the second run
+**Answer in your pull request:** where your state lives now, and what would have happened on the second run
 if it had lived on the runner · what `terraform destroy` printed.
 
-## Section 3 · Drift, and the plan that notices it
+---
+
+## Bonus · reports, cannot cost you marks
+
+**Every bonus is reported in the same pull request**, under the heading it fits. A bonus with a
+green check and no answer is not a bonus — the report *is* the work.
+
+None of these costs money. Do as many as you like, or none.
+
+### + Drift, and the plan that notices it
 
 Stop **one web copy** behind Terraform's back, look at what each side believes, then put it back
 with Terraform rather than by hand. You have no shell on the server, so you do this through the
@@ -158,15 +201,9 @@ for you.
 > malfunction: it is this same experiment arriving by itself, and re-running your pipeline is the
 > repair.
 
-**In the pull request:** why `plan` proposed one resource and not four · what your users saw while
+**Answer in your pull request:** why `plan` proposed one resource and not four · what your users saw while
 one copy was down, and which line in your template decided that · what would have happened if you
 had deleted the workspace's state instead of the container.
-
----
-
-## Bonus · reports, cannot cost you marks
-
-None of these costs money. Do as many as you like, or none.
 
 ### + Raise it to three
 

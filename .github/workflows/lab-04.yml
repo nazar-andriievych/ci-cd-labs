@@ -16,7 +16,20 @@ on:
     paths: ["lab-04/**", ".github/workflows/lab-04.yml"]
   pull_request:
     paths: ["lab-04/**", ".github/workflows/lab-04.yml"]
-  workflow_dispatch:        # your space is wiped after 48 idle hours — this rebuilds it
+  # Run by hand from any branch: Actions -> lab 4 -> Run workflow. A manual run
+  # APPLIES (rebuilds the space after the 48-hour reaper), or plans, or applies
+  # and then destroys — the last one is how `terraform destroy` is shown working.
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "apply = build it · plan = only say what would change"
+        type: choice
+        options: [apply, plan]
+        default: apply
+      destroy:
+        description: "tear the stack down at the end of the run"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,10 +38,14 @@ permissions:
 jobs:
   deploy:
     uses: kse-ci-cd-basics-course/catshop-grader/.github/workflows/lab-04-deploy.yml@v1
+    # Since 8 Dec the state lives on the course's own `http` backend, not HCP:
+    # no hcp_org, no TF_API_TOKEN, no secret at all. The backend's password is
+    # this run's OIDC token, minted inside the reusable workflow.
     with:
-      hcp_org: ${{ vars.TF_CLOUD_ORGANIZATION }}
-    secrets:
-      TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+      path: lab-04
+      state_name: lab-04
+      mode: ${{ inputs.mode || 'auto' }}     # empty on push / PR -> auto
+      destroy: ${{ inputs.destroy || false }}
 
   config:
     name: "section · config"

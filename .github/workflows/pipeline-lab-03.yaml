@@ -43,8 +43,12 @@ jobs:
       contents: read
       packages: read
 
-  report:
-    needs: verify
+  # every build is pushed; only one that passed QA is promoted. A red suite means this
+  # never runs, so that digest never reaches lab-03/published.txt
+  promote:
+    needs: [verify, qa]
     runs-on: ubuntu-latest
     steps:
-      - run: echo "published ${{ needs.verify.outputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
+      # run: | is a block scalar, so the ": " in the message is text, not a YAML key
+      - run: |
+          echo "passed QA, promote it: put ${{ needs.verify.outputs.ref }} in lab-03/published.txt" >> "$GITHUB_STEP_SUMMARY"

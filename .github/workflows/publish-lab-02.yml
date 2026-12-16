@@ -23,6 +23,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # pip's downloads; a changed requirement misses the exact key and falls back to the newest entry
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('lab-02/requirements*.txt') }}
+          restore-keys: |
+            pip-${{ runner.os }}-py3.12-
       - run: pip install -r requirements.txt -r requirements-dev.txt
         working-directory: lab-02
       - run: python -m pytest tests -q
@@ -72,6 +79,8 @@ jobs:
           tags: ${{ steps.meta.outputs.image }}:${{ github.sha }}
           # ties these bytes to the commit they were built from
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - if: steps.meta.outputs.publish == 'true'
         run: echo "published ${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"

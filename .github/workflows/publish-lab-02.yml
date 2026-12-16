@@ -16,7 +16,6 @@ on:
 # was never given the permission to write packages.
 permissions:
   contents: read
-  packages: write
 
 jobs:
   test:
@@ -32,6 +31,9 @@ jobs:
         working-directory: lab-02
 
   image:
+    permissions:
+      contents: read
+      packages: write
     needs: test
     runs-on: ubuntu-24.04
     outputs:

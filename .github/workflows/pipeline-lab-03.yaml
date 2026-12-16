@@ -6,10 +6,9 @@ on:
   push:
     paths: ["lab-03/**", ".github/workflows/_build-and-test.yml", ".github/workflows/pipeline-lab-03.yaml", ".github/workflows/_qa.yml", ".github/actions/**"]
 
-# the called workflow cannot get more than this; without packages: write the push answers 403
+# read-only for every job; only verify and qa ask for more, below
 permissions:
   contents: read
-  packages: write
 
 jobs:
   meta:
@@ -28,6 +27,10 @@ jobs:
       image: ${{ needs.meta.outputs.image }}
       tag: ${{ github.sha }}                       # one build, one tag, never latest
       publish: ${{ github.event_name == 'push' }}
+    # the called workflow cannot get more than this; without packages: write the push answers 403
+    permissions:
+      contents: read
+      packages: write
 
   # the same file lab 5 calls against three environments; it is told what to test
   qa:
@@ -35,6 +38,10 @@ jobs:
     uses: ./.github/workflows/_qa.yml
     with:
       image: ${{ needs.verify.outputs.ref }}
+    # _qa.yml asks for packages: read to pull the image, so it has to be granted here
+    permissions:
+      contents: read
+      packages: read
 
   report:
     needs: verify

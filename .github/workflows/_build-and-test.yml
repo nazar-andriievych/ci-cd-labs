@@ -25,10 +25,9 @@ on:
         description: image@digest, the reference that cannot move
         value: ${{ inputs.image }}@${{ jobs.image.outputs.digest }}
 
-# a called workflow can only narrow what the caller grants, never widen it
+# read-only by default: test installs packages from PyPI and must not hold a write token
 permissions:
   contents: read
-  packages: write
 
 jobs:
   test:
@@ -54,6 +53,12 @@ jobs:
           python-version: ${{ matrix.python }}
 
   image:
+    # the only job that pushes. A called workflow can only narrow what the caller grants,
+    # never widen it, so this works only because pipeline-lab-03's verify job grants write.
+    # Job-level permissions replace the top-level ones: contents: read again, for checkout.
+    permissions:
+      contents: read
+      packages: write
     needs: test               # a red suite cannot reach the build
     runs-on: ubuntu-latest
     outputs:

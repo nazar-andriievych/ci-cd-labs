@@ -10,6 +10,14 @@ on:
 permissions:
   contents: read
 
+# one run per branch at a time. Never cancel-in-progress: this pipeline only runs on push,
+# and every push publishes, so killing a run could leave a half-finished push to GHCR.
+# A newer push waits instead, and GitHub cancels an older run still *waiting* in the group:
+# that one never started, so it touched nothing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   meta:
     runs-on: ubuntu-latest

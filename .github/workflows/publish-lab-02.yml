@@ -11,9 +11,7 @@ on:
   push:
     paths: ["lab-02/**", ".github/workflows/publish-lab-02.yml"]
 
-# start from nothing and add the one scope that is needed. Without packages: write
-# the push answers 403 - the token is real, it was minted for this run, it simply
-# was never given the permission to write packages.
+# start from nothing: read-only for every job. The one job that pushes asks for more.
 permissions:
   contents: read
 
@@ -31,6 +29,10 @@ jobs:
         working-directory: lab-02
 
   image:
+    # Without packages: write the push answers 403 - the token is real, it was minted
+    # for this run, it simply was never given the permission to write packages.
+    # Job-level permissions replace the top-level ones, so contents: read is repeated
+    # for checkout. Only this job gets write: test runs code pip downloads.
     permissions:
       contents: read
       packages: write

@@ -17,10 +17,20 @@ permissions:
 jobs:
   qa:
     runs-on: ubuntu-latest
+    # the same suite against two stacks: without the partner, and with it. Each case reads
+    # QA_PROFILE and asserts the outcome that applies, so neither row is "the real one".
+    strategy:
+      matrix:
+        profile: [none, partner]
+      fail-fast: false        # a red partner row must not hide what the other row saw
     env:
       # compose.qa.yaml refuses to parse without it, even for `down`
       QA_IMAGE: ${{ inputs.image }}
       COMPOSE_FILE: lab-03/qa/compose.qa.yaml
+      # compose reads this like --profile, and down needs it too to remove the partner.
+      # "none" names no profile in the file, so that row starts without the partner.
+      COMPOSE_PROFILES: ${{ matrix.profile }}
+      QA_PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@v4     # the compose file and the suite live in the repo
 
@@ -42,7 +52,16 @@ jobs:
       - name: run the QA suite
         env:
           QA_BASE_URL: http://localhost:8080
-        run: python -m pytest lab-03/qa -q
+        run: python -m pytest lab-03/qa -q --junitxml=qa-report-${{ matrix.profile }}.xml
+
+      # the log is gone when the runner is; the report stays with the run, red or green
+      - name: keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-report-${{ matrix.profile }}
+          path: qa-report-${{ matrix.profile }}.xml
+          if-no-files-found: warn
 
       - name: app logs, when something went red
         if: failure()

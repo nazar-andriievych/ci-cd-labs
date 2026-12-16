@@ -39,7 +39,7 @@ docker compose -f lab-03/qa/compose.qa.yaml --profile partner up -d --wait
 QA_PROFILE=partner QA_BASE_URL=http://localhost:8080 python3 -m pytest lab-03/qa -q
 ```
 
-That is the move lab 5 makes with three environments: same suite, different address, different
+That is the move lab 5 makes with its two environments: same suite, different address, different
 expectations — and the suite is told which.
 
 ## What the suite reads from the environment

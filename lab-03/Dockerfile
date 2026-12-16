@@ -1,9 +1,6 @@
 # Multi-stage Dockerfile
 FROM python:3.12-slim AS build
 
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential libpq-dev \
- && rm -rf /var/lib/apt/lists/*
-
 # venv without its own pip; the base image's pip installs into it
 RUN python -m venv --without-pip /opt/venv
 

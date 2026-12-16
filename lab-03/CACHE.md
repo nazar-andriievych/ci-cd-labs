@@ -10,6 +10,11 @@ with both caches empty and wrote them; the warm run read them back.
 
 **Saved:** 26 s per run, about 21% faster.
 
+> **Measured before the review fix.** These runs still had `RUN apt-get … build-essential libpq-dev`
+> in the build stage, which is why `apt-get` appears below. It was removed after review (`d929c10`):
+> every dependency installs from a wheel, so nothing compiles. The cold build lost that step entirely;
+> the warm one never ran it anyway, because it was a cached layer.
+
 ## Which cache did the work
 
 | job | cold | warm | |

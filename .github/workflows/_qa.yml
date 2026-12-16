@@ -28,8 +28,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      # the same pinned files the unit tests use, so one bump moves both stages. The price:
+      # flask and psycopg come along, which the QA suite never imports (wheels, a few seconds).
       - name: install the suite's dependencies
-        run: pip install pytest requests
+        run: pip install -r lab-03/requirements.txt -r lab-03/requirements-dev.txt
 
       - name: pull the image by digest
         run: docker pull "$QA_IMAGE"

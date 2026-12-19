@@ -1,0 +1,62 @@
+# Lab 3 pipeline: works out the image name, calls the reusable build-and-test
+# workflow, and reports the digest it hands back.
+name: pipeline-lab-03
+
+on:
+  push:
+    paths: ["lab-03/**", ".github/workflows/_build-and-test.yml", ".github/workflows/pipeline-lab-03.yaml", ".github/workflows/_qa.yml", ".github/actions/**"]
+
+# read-only for every job; only verify and qa ask for more, below
+permissions:
+  contents: read
+
+# one run per branch at a time. Never cancel-in-progress: this pipeline only runs on push,
+# and every push publishes, so killing a run could leave a half-finished push to GHCR.
+# A newer push waits instead, and GitHub cancels an older run still *waiting* in the group:
+# that one never started, so it touched nothing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.pick.outputs.image }}
+    steps:
+      # GHCR rejects uppercase, and ${VAR,,} is bash, so it cannot go in `with:`
+      - id: pick
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: meta
+    uses: ./.github/workflows/_build-and-test.yml
+    with:
+      image: ${{ needs.meta.outputs.image }}
+      tag: ${{ github.sha }}                       # one build, one tag, never latest
+      publish: ${{ github.event_name == 'push' }}
+    # the called workflow cannot get more than this; without packages: write the push answers 403
+    permissions:
+      contents: read
+      packages: write
+
+  # the same file lab 5 calls against three environments; it is told what to test
+  qa:
+    needs: verify
+    uses: ./.github/workflows/_qa.yml
+    with:
+      image: ${{ needs.verify.outputs.ref }}
+    # _qa.yml asks for packages: read to pull the image, so it has to be granted here
+    permissions:
+      contents: read
+      packages: read
+
+  # every build is pushed; only one that passed QA is promoted. A red suite means this
+  # never runs, so that digest never reaches lab-03/published.txt
+  promote:
+    needs: [verify, qa]
+    runs-on: ubuntu-latest
+    steps:
+      # run: | is a block scalar, so the ": " in the message is text, not a YAML key
+      - run: |
+          echo "passed QA, promote it: put ${{ needs.verify.outputs.ref }} in lab-03/published.txt" >> "$GITHUB_STEP_SUMMARY"

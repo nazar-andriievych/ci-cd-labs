@@ -1,0 +1,1 @@
+ghcr.io/nazar-andriievych/ci-cd-labs@sha256:b66c7170570aeaac4eb56cd1cf8a76a62f0d52e7c50838ef308bd0bd7be2d62c

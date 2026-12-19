@@ -1,0 +1,40 @@
+# Composite action: install dependencies and run pytest. It runs inside the
+# calling job, on that job's disk, so the caller must check the code out first.
+name: install and test
+description: Install the app's dependencies and run pytest
+
+inputs:
+  python-version:
+    description: which Python to install
+    required: false
+    default: '3.12'
+  working-directory:
+    description: the folder holding requirements.txt and tests/
+    required: false
+    default: lab-03
+
+outputs:
+  tests:
+    description: how many tests ran
+    value: ${{ steps.run.outputs.tests }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: install
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: pip install -r requirements.txt -r requirements-dev.txt
+
+    - id: run
+      name: test
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      # shell: bash runs with pipefail, so a red pytest still fails through tee
+      run: |
+        python -m pytest tests -q | tee out.txt
+        echo "tests=$(grep -oE '[0-9]+ passed' out.txt | head -1)" >> "$GITHUB_OUTPUT"

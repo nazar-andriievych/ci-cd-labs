@@ -1,0 +1,269 @@
+# Lab 5 — one image, two environments.
+#
+#   main          build ─> resolve ─> edge ─> integration ─> prod (waits for me)
+#   pull request  build ─> resolve ─> edge (plan only)
+#                                └──> plan (integration, plan only)
+#
+# The image is built in one job and decided in one job. Everything after that is
+# handed a digest, so prod runs the same bytes integration ran.
+name: lab 5
+
+on:
+  push:
+    branches: [main]
+    # Not the .md files: every build has a new digest, so committing
+    # PROMOTION.md would replace the very digest it reports.
+    paths: ["lab-05/**", "!lab-05/**.md", ".github/workflows/lab-05.yml"]
+  pull_request:
+    paths: ["lab-05/**", "!lab-05/**.md", ".github/workflows/lab-05.yml"]
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "roll back: deploy this sha256:... and build nothing"
+        type: string
+        default: ""
+      clear_space:
+        description: "remove EVERY container in my space first (lab 4 holds the port)"
+        type: boolean
+        default: false
+
+# read-only for every job; the ones that need more ask for it
+permissions:
+  contents: read
+
+# One run per branch at a time, and never cancelled: a half-applied deploy is
+# worse than a late one. A run waiting for prod's approval holds the queue too.
+# Runs on different branches are kept apart by the state lock.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash      # named explicitly, it also sets pipefail
+
+jobs:
+  # The only job that builds. A pull request pushes too, so that its plan is
+  # made against an image that exists; nothing deploys that image.
+  build:
+    if: inputs.digest == ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - id: meta
+        # GHCR rejects an uppercase path, and an owner may have capitals
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: lab-05/app
+          push: true
+          tags: ${{ steps.meta.outputs.image }}:${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # The only job with an opinion about which bytes ship: the ones just built, or
+  # on a rollback the ones I typed in.
+  resolve:
+    needs: build
+    # a skipped build is a rollback, and a skipped job would skip this one too
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.pin.outputs.image }}
+    steps:
+      - id: pin
+        env:
+          # through env, not pasted into the script: an input is text, not code
+          DIGEST: ${{ inputs.digest || needs.build.outputs.digest }}
+        run: |
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::'$DIGEST' is not a digest (sha256: and 64 hex characters)"
+            exit 1
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}@$DIGEST"
+          # the registry must really have it. No login: the package is public,
+          # which is also why the course server can pull it.
+          docker buildx imagetools inspect "$image" > /dev/null
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "deploying \`$image\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # The front door. It belongs to neither environment, so it claims none.
+  # `if` is spelled out from here on: without it, the skipped build of a rollback
+  # would skip every job after it.
+  edge:
+    needs: resolve
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write          # the certificate and the state token
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.9.8", terraform_wrapper: false }
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with: { signer: "https://grizik.tech" }
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-edge
+      - name: init
+        env:
+          ADDRESS: ${{ steps.state.outputs.address }}
+          LOCK: ${{ steps.state.outputs.lock_address }}
+        run: |
+          terraform -chdir=lab-05/edge init -input=false -no-color -reconfigure -lockfile=readonly \
+            -backend-config="address=$ADDRESS" \
+            -backend-config="lock_address=$LOCK" \
+            -backend-config="unlock_address=$LOCK"
+
+      # By hand only. Containers, not volumes: the databases survive it.
+      - name: clear the space
+        if: inputs.clear_space && github.ref == 'refs/heads/main'
+        run: docker ps -aq | xargs -r docker rm -f
+
+      - name: plan
+        run: terraform -chdir=lab-05/edge plan -input=false -no-color -lock-timeout=3m -out=tfplan
+      - name: apply exactly that plan
+        if: github.ref == 'refs/heads/main'
+        run: terraform -chdir=lab-05/edge apply -input=false -no-color -lock-timeout=3m tfplan
+
+      # Caddy answers 503 for a few seconds after the port comes up
+      - name: the front door answers
+        if: github.ref == 'refs/heads/main'
+        env:
+          URL: ${{ steps.cert.outputs.url }}
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${URL%/}/health" || true)
+            echo "$i: $code"
+            [ "$code" = 200 ] && exit 0
+            sleep 3
+          done
+          echo "::error::the front door never answered /health"; exit 1
+
+  # What a reviewer reads on a pull request. The same steps as a deployment,
+  # minus the ones that only run on main. `deployment: false` lets it read
+  # integration's secrets without recording a deployment that never happened.
+  plan:
+    needs: resolve
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: integration
+      deployment: false
+    permissions: &deploy-permissions
+      contents: read
+      id-token: write
+    env:
+      ENV_NAME: integration
+      IMAGE: ${{ needs.resolve.outputs.image }}
+    steps: &deploy
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.9.8", terraform_wrapper: false }
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with: { signer: "https://grizik.tech" }
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-${{ env.ENV_NAME }}
+      - name: init
+        env:
+          ADDRESS: ${{ steps.state.outputs.address }}
+          LOCK: ${{ steps.state.outputs.lock_address }}
+        run: |
+          terraform -chdir="lab-05/envs/$ENV_NAME" init -input=false -no-color -reconfigure -lockfile=readonly \
+            -backend-config="address=$ADDRESS" \
+            -backend-config="lock_address=$LOCK" \
+            -backend-config="unlock_address=$LOCK"
+
+      # The same three names in every job; `environment:` decides whose values.
+      - name: plan
+        env:
+          TF_VAR_image: ${{ env.IMAGE }}
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+          TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+        run: terraform -chdir="lab-05/envs/$ENV_NAME" plan -input=false -no-color -lock-timeout=3m -out=tfplan
+      - name: apply exactly that plan
+        if: github.ref == 'refs/heads/main'
+        run: terraform -chdir="lab-05/envs/$ENV_NAME" apply -input=false -no-color -lock-timeout=3m tfplan
+
+      # Deployed is not enough: it has to answer from the internet, with its
+      # database, running the digest this run decided on.
+      - name: the environment answers, with the right bytes
+        if: github.ref == 'refs/heads/main'
+        env:
+          URL: ${{ steps.cert.outputs.url }}
+        run: |
+          base="${URL%/}/$ENV_NAME"
+          for i in $(seq 1 30); do
+            ready=$(curl -s -m 5 "$base/ready" | jq -r '.ready' 2>/dev/null || true)
+            digest=$(curl -s -m 5 "$base/version" | jq -r '.digest' 2>/dev/null || true)
+            echo "$i: ready=$ready digest=$digest"
+            if [ "$ready" = true ] && [ "$digest" = "${IMAGE#*@}" ]; then
+              echo "$base runs \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+              curl -s -m 5 "$base/ready"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::$base never answered with $IMAGE"; exit 1
+
+      # The space has a 2 GB image quota. This removes only images no container
+      # uses, so the other environment's digest stays.
+      - name: remove unused images
+        if: github.ref == 'refs/heads/main'
+        run: docker image prune -af
+
+  integration:
+    needs: [resolve, edge]
+    if: ${{ !cancelled() && needs.edge.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: integration
+      url: https://grizik.tech/${{ github.repository_owner }}/integration/cats
+    permissions: *deploy-permissions
+    env:
+      ENV_NAME: integration
+      IMAGE: ${{ needs.resolve.outputs.image }}
+    steps: *deploy
+
+  # Never on a pull request: the protection rule stops the JOB, whatever it was
+  # going to do, so every pull request would wait for a human to approve a plan.
+  # The reviewer and the main-only rule are on the environment, not in this file.
+  prod:
+    needs: [resolve, integration]
+    if: ${{ !cancelled() && needs.integration.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: prod
+      url: https://grizik.tech/${{ github.repository_owner }}/prod/cats
+    permissions: *deploy-permissions
+    env:
+      ENV_NAME: prod
+      IMAGE: ${{ needs.resolve.outputs.image }}
+    steps: *deploy

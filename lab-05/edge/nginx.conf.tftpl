@@ -1,0 +1,44 @@
+# The front door, rendered by templatefile() in main.tf: one route per
+# environment. Adapted from catshop-examples/observability/6-two-environments.
+#
+# The proxies it routes to are created by envs/<name>, in other states. Until an
+# environment is applied its route answers 502: the route exists, the thing
+# behind it does not.
+
+# Docker's own DNS, asked per request. Together with the variable below it lets
+# nginx start before any environment exists; a literal name would not.
+resolver 127.0.0.11 valid=5s ipv6=off;
+resolver_timeout 3s;
+
+server {
+    listen 80;
+
+    # Caddy checks this before it sends anything here. Without it every path
+    # under the prefix is a 503.
+    location = /health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+%{ for env in envs ~}
+    location /${env}/ {
+        set $up ${env}-proxy;
+
+        # proxy_pass with a variable does not strip the matched prefix, so
+        # without this the app would be asked for /${env}/health.
+        rewrite ^/${env}/(.*)$ /$1 break;
+        proxy_pass http://$up;
+        proxy_connect_timeout 2s;
+
+        proxy_set_header Host            $host;
+        proxy_set_header X-Request-ID    $request_id;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+%{ endfor ~}
+    location / {
+        default_type text/plain;
+        return 404 "catshop: no environment at this path\n";
+    }
+}

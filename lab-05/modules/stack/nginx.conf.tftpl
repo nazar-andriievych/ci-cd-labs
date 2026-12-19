@@ -1,0 +1,49 @@
+# One environment's proxy, rendered by templatefile() in main.tf.
+# The server lines come from docker_container.app[*].name, so raising
+# var.replicas adds a backend here without anyone editing this file.
+
+# Docker's own DNS. A new digest replaces the app containers but not this
+# proxy, and the new ones may get new addresses: `resolve` looks them up again
+# instead of keeping the addresses from startup. It needs the shared `zone`.
+resolver 127.0.0.11 valid=5s ipv6=off;
+# A lookup that fails while a copy is being replaced is retried after this long;
+# the default is 30s.
+resolver_timeout 3s;
+
+upstream app {
+    zone app 64k;
+%{ for b in backends ~}
+    server ${b}:${app_port} resolve;
+%{ endfor ~}
+}
+
+server {
+    listen 80;
+
+    # Which copy answered.
+    add_header X-Served-By $upstream_addr always;
+
+    # One scrape route per copy, from the same list as the upstream above. Each
+    # copy counts in its own memory, so a scrape must not be load balanced. The
+    # variable makes nginx look the name up per request: a deploy moves copies.
+%{ for i, b in backends ~}
+    location = /metrics/${i} {
+        set $copy ${b};
+        proxy_pass http://$copy:${app_port}/metrics;
+    }
+%{ endfor ~}
+    # Without a copy number it would be whichever copy answered.
+    location /metrics { return 404; }
+
+    location / {
+        proxy_pass http://app;
+
+        # A stopped copy refuses the connection at once; try the next one
+        # inside the same request instead of answering 502.
+        proxy_next_upstream   error timeout http_502 http_503;
+        proxy_connect_timeout 1s;
+
+        proxy_set_header Host            $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}

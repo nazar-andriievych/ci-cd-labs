@@ -16,18 +16,24 @@ on:
     paths: ["lab-04/**", ".github/workflows/lab-04.yml"]
   pull_request:
     paths: ["lab-04/**", ".github/workflows/lab-04.yml"]
-  # Run by hand from any branch: Actions -> lab 4 -> Run workflow. A manual run
-  # APPLIES (rebuilds the space after the 48-hour reaper), or plans, or applies
-  # and then destroys — the last one is how `terraform destroy` is shown working.
+  # Run it by hand, from any branch. Actions -> lab 4 -> Run workflow, and the
+  # branch dropdown is a real choice: a manual run APPLIES from whatever branch
+  # you picked. Your space is collected after 48 idle hours and this rebuilds
+  # it; it is also how you try a branch for real, because a plan cannot tell you
+  # whether nginx actually routes.
+  #
+  # GitHub only lists a workflow under "Run workflow" if the file exists on your
+  # DEFAULT branch, so this file has to reach main once. After that you can
+  # dispatch it against any branch.
   workflow_dispatch:
     inputs:
       mode:
-        description: "apply = build it · plan = only say what would change"
+        description: "apply = build it - plan = only say what would change"
         type: choice
         options: [apply, plan]
         default: apply
-      destroy:
-        description: "tear the stack down at the end of the run"
+      reset:
+        description: "clear my space first (only if you deployed lab 4 before 9 Dec)"
         type: boolean
         default: false
 
@@ -38,14 +44,35 @@ permissions:
 jobs:
   deploy:
     uses: kse-ci-cd-basics-course/catshop-grader/.github/workflows/lab-04-deploy.yml@v1
-    # Since 8 Dec the state lives on the course's own `http` backend, not HCP:
-    # no hcp_org, no TF_API_TOKEN, no secret at all. The backend's password is
-    # this run's OIDC token, minted inside the reusable workflow.
     with:
+      # Where the Terraform is, and what the state is called. The state name is
+      # yours to choose; it is the last segment of the address your state lives
+      # at, and lab 5 picks three of them.
       path: lab-04
       state_name: lab-04
-      mode: ${{ inputs.mode || 'auto' }}     # empty on push / PR -> auto
-      destroy: ${{ inputs.destroy || false }}
+
+      # The two halves of the backend's credential, and they are not alike.
+      #
+      # `tf_http_username` is a LABEL. Basic auth has a field for a username,
+      # the `http` backend fills it in, and this server reads it and throws it
+      # away. Putting `oidc` there says what kind of credential the password is.
+      #
+      # The password is the whole credential, and it is NOT here, because a
+      # token does not belong in a file: `with:` values are not masked and are
+      # readable from the run's parameters. It is minted inside the job that
+      # uses it, from GitHub, with this audience —
+      state_audience: catshop-tfstate
+      tf_http_username: oidc
+      #
+      # `catshop-tfstate`, and not `catshop-vps`. The same GitHub mints both;
+      # the `aud` claim is the only thing that tells them apart, and it is the
+      # whole authorisation boundary. A token for the state backend cannot be
+      # replayed at the signer for an SSH certificate, and the reverse.
+
+      # Empty on a push or a pull request, where `auto` is right. Set only when
+      # you start the run yourself and want to say which.
+      mode: ${{ inputs.mode || 'auto' }}
+      reset: ${{ inputs.reset || false }}
 
   config:
     name: "section · config"

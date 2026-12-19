@@ -2,9 +2,18 @@
 # The server lines come from docker_container.web[*].name, so raising
 # var.replicas adds a backend here without anyone editing this file.
 
+# Docker's own DNS. Without `resolve` nginx looks the names up once, at startup,
+# and a copy recreated on a new address gets no traffic until the proxy is
+# replaced too. `resolve` needs the shared `zone`, and nginx 1.27.3 or newer.
+resolver 127.0.0.11 valid=5s ipv6=off;
+# a lookup that fails while a copy is being replaced is retried after this long;
+# the default is 30s
+resolver_timeout 3s;
+
 upstream web {
+    zone web 64k;
 %{ for b in backends ~}
-    server ${b}:${web_port};
+    server ${b}:${web_port} resolve;
 %{ endfor ~}
 }
 
@@ -16,6 +25,8 @@ server {
 
     location / {
         proxy_pass http://web;
+        # a stopped copy costs a visitor one second, not the default sixty
+        proxy_connect_timeout 1s;
 
         proxy_set_header Host              $host;
         proxy_set_header X-Real-IP         $remote_addr;

@@ -8,6 +8,8 @@
 terraform {
   required_version = ">= 1.6"
 
+  # A range, not a version: .terraform.lock.hcl beside this file pins the exact
+  # one, so an empty second plan does not depend on the day it was run.
   required_providers {
     docker = {
       source  = "kreuzwerker/docker"
@@ -31,6 +33,11 @@ provider "docker" {
 resource "random_password" "db" {
   length  = 24
   special = false
+}
+
+locals {
+  # where the database container finds its password
+  db_password_file = "/run/secrets/db_password"
 }
 
 # A user-defined network gives the containers DNS by container name. On the
@@ -74,8 +81,17 @@ resource "docker_container" "db" {
   env = [
     "POSTGRES_DB=catshop",
     "POSTGRES_USER=catshop",
-    "POSTGRES_PASSWORD=${random_password.db.result}",
+    "POSTGRES_PASSWORD_FILE=${local.db_password_file}",
   ]
+
+  # A file and not a variable: `docker inspect` prints every variable to anyone
+  # who can reach the engine. Readable by all inside, because Postgres does not
+  # run as root. It is still in the state.
+  upload {
+    file        = local.db_password_file
+    content     = random_password.db.result
+    permissions = "0444"
+  }
 }
 
 # ONE resource, var.replicas copies. Two hand-written blocks would be two

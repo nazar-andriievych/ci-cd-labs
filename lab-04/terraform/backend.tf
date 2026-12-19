@@ -5,14 +5,13 @@
 # No credential here, on purpose. The pipeline mints a GitHub OIDC token for
 # this run (audience catshop-tfstate) and hands it to the backend as
 # TF_HTTP_PASSWORD; it lives minutes and is never stored.
+#
+# No address either: the workflow passes address, lock_address and
+# unlock_address to `terraform init`, so nothing in this file is mine alone.
 terraform {
   backend "http" {
-    address        = "https://grizik.tech/tfstate/nazar-andriievych/lab-04"
-    lock_address   = "https://grizik.tech/tfstate/nazar-andriievych/lab-04/lock"
-    unlock_address = "https://grizik.tech/tfstate/nazar-andriievych/lab-04/lock"
-
     # The http backend defaults to the LOCK/UNLOCK verbs; this server speaks
-    # POST/DELETE. Without lock_address there would be no locking at all.
+    # POST/DELETE. Without the lock_address from init there would be no locking.
     lock_method    = "POST"
     unlock_method  = "DELETE"
     retry_wait_min = 5

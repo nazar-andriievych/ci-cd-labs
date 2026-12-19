@@ -23,6 +23,18 @@ server {
     # Which copy answered.
     add_header X-Served-By $upstream_addr always;
 
+    # One scrape route per copy, from the same list as the upstream above. Each
+    # copy counts in its own memory, so a scrape must not be load balanced. The
+    # variable makes nginx look the name up per request: a deploy moves copies.
+%{ for i, b in backends ~}
+    location = /metrics/${i} {
+        set $copy ${b};
+        proxy_pass http://$copy:${app_port}/metrics;
+    }
+%{ endfor ~}
+    # Without a copy number it would be whichever copy answered.
+    location /metrics { return 404; }
+
     location / {
         proxy_pass http://app;
 

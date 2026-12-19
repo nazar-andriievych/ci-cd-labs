@@ -1,8 +1,8 @@
 # Lab 5 — one image, two environments.
 #
-#   main          build ─> resolve ─> edge ─> integration ─> prod (waits for me)
-#   pull request  build ─> resolve ─> edge (plan only)
-#                                └──> plan (integration, plan only)
+#   main          test ─> build ─> resolve ─> edge ─> integration ─> prod (waits for me)
+#   pull request  test ─> build ─> resolve ─> edge (plan only)
+#                                         └──> plan (integration, plan only)
 #
 # The image is built in one job and decided in one job. Everything after that is
 # handed a digest, so prod runs the same bytes integration ran.
@@ -43,9 +43,28 @@ defaults:
     shell: bash      # named explicitly, it also sets pipefail
 
 jobs:
+  # A broken app never becomes an image. Adapted from my lab 3 pipeline; a
+  # rollback skips it, because those bytes were tested when they were built.
+  test:
+    if: inputs.digest == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"     # the same as the Dockerfile
+          cache: pip
+          cache-dependency-path: lab-05/app/requirements.txt
+      - run: pip install -r lab-05/app/requirements.txt pytest==8.3.3
+      - run: python -m pytest -v lab-05/tests
+        env:
+          PYTHONPATH: lab-05/app
+
   # The only job that builds. A pull request pushes too, so that its plan is
   # made against an image that exists; nothing deploys that image.
   build:
+    needs: test
     if: inputs.digest == ''
     runs-on: ubuntu-24.04
     permissions:
@@ -79,8 +98,9 @@ jobs:
   # on a rollback the ones I typed in.
   resolve:
     needs: build
-    # a skipped build is a rollback, and a skipped job would skip this one too
-    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    # On a rollback the build is skipped on purpose, and a skipped job would skip
+    # this one too. Failed tests also skip the build, so the digest must be there.
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.digest != '')) }}
     runs-on: ubuntu-24.04
     outputs:
       image: ${{ steps.pin.outputs.image }}

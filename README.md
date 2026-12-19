@@ -1,3 +1,24 @@
+# catshop: from a commit to production
+
+My work for the KSE course "CI/CD Basics": a small web shop that is tested, built once, and deployed to two environments on a server by one pipeline.
+
+| | |
+|---|---|
+| Running now | [integration](https://grizik.tech/nazar-andriievych/integration/cats) · [prod](https://grizik.tech/nazar-andriievych/prod/cats) |
+| The pipeline | [`lab-05.yml`](.github/workflows/lab-05.yml): test → build → integration → my approval → prod |
+| The application | [`lab-05/app`](lab-05/app), tests in [`lab-05/tests`](lab-05/tests) |
+| The servers, as Terraform | [`lab-05/modules/stack`](lab-05/modules/stack) is one environment, [`lab-05/envs`](lab-05/envs) holds what differs between the two, [`lab-05/edge`](lab-05/edge) is the shared front door |
+| How it is doing | metrics and queries in [`lab-06/QUERIES.md`](lab-06/QUERIES.md) |
+
+**To deploy:** merge a change under `lab-05/` into `main`, then approve `prod` in the run.
+**To roll back:** Actions → `lab 5` → Run workflow, and give it an older image digest. Nothing is rebuilt.
+
+Passwords are GitHub Environment secrets, different for each environment. The server certificate and the access to Terraform's remote state are issued for each run, so neither is stored here.
+
+The rest of this file is the course's own handout.
+
+---
+
 # catshop-labs — your repository for the whole course
 
 One repository. One folder per lab. Every lab lands here, so by December this repo *is* your
